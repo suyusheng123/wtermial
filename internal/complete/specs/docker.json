@@ -1,0 +1,66 @@
+{
+  "name": "docker",
+  "description": "容器",
+  "subcommands": [
+    {
+      "name": "run", "description": "运行容器",
+      "options": [
+        { "name": ["-d", "--detach"], "description": "后台运行" },
+        { "name": ["-i", "--interactive"], "description": "保持标准输入" },
+        { "name": ["-t", "--tty"], "description": "分配终端" },
+        { "name": ["--rm"], "description": "退出后删除" },
+        { "name": ["-p", "--publish"], "description": "端口映射", "args": { "name": "host:container" } },
+        { "name": ["-v", "--volume"], "description": "挂载卷", "args": { "name": "src:dst" } },
+        { "name": ["-e", "--env"], "description": "环境变量", "args": { "name": "KEY=value" } },
+        { "name": ["--name"], "description": "容器名", "args": { "name": "name" } },
+        { "name": ["--network"], "description": "网络", "args": { "name": "network" } },
+        { "name": ["-w", "--workdir"], "description": "工作目录", "args": { "name": "dir" } },
+        { "name": ["--entrypoint"], "description": "覆盖入口点", "args": { "name": "cmd" } }
+      ]
+    },
+    {
+      "name": "build", "description": "构建镜像", "args": { "template": "folders", "suggestions": ["."] },
+      "options": [
+        { "name": ["-t", "--tag"], "description": "镜像名:标签", "args": { "name": "name:tag" } },
+        { "name": ["-f", "--file"], "description": "Dockerfile 路径", "args": { "template": "filepaths" } },
+        { "name": ["--no-cache"], "description": "不使用缓存" },
+        { "name": ["--build-arg"], "description": "构建参数", "args": { "name": "KEY=value" } },
+        { "name": ["--platform"], "description": "目标平台", "args": { "suggestions": ["linux/amd64", "linux/arm64"] } }
+      ]
+    },
+    { "name": "ps", "description": "列出容器", "options": [{ "name": ["-a", "--all"], "description": "包括已停止" }, { "name": ["-q", "--quiet"], "description": "只显示 ID" }] },
+    { "name": "images", "description": "列出镜像" },
+    { "name": "pull", "description": "拉取镜像" },
+    { "name": "push", "description": "推送镜像" },
+    { "name": "exec", "description": "在运行中的容器里执行", "options": [{ "name": ["-i", "--interactive"], "description": "保持标准输入" }, { "name": ["-t", "--tty"], "description": "分配终端" }] },
+    { "name": "logs", "description": "查看日志", "options": [{ "name": ["-f", "--follow"], "description": "持续输出" }, { "name": ["--tail"], "description": "最后几行", "args": { "name": "n" } }] },
+    { "name": "stop", "description": "停止容器" },
+    { "name": "start", "description": "启动容器" },
+    { "name": "restart", "description": "重启容器" },
+    { "name": "rm", "description": "删除容器", "options": [{ "name": ["-f", "--force"], "description": "强制" }] },
+    { "name": "rmi", "description": "删除镜像" },
+    { "name": "inspect", "description": "查看详情" },
+    { "name": "tag", "description": "给镜像打标签" },
+    { "name": "cp", "description": "在容器与主机间复制" },
+    { "name": "stats", "description": "资源使用" },
+    { "name": "kill", "description": "强制停止" },
+    { "name": "login", "description": "登录仓库" },
+    {
+      "name": "compose", "description": "多容器应用",
+      "options": [{ "name": ["-f", "--file"], "description": "compose 文件", "args": { "template": "filepaths" } }],
+      "subcommands": [
+        { "name": "up", "description": "创建并启动", "options": [{ "name": ["-d", "--detach"], "description": "后台运行" }, { "name": ["--build"], "description": "先构建" }] },
+        { "name": "down", "description": "停止并删除", "options": [{ "name": ["-v", "--volumes"], "description": "同时删除卷" }] },
+        { "name": "ps", "description": "列出服务" },
+        { "name": "logs", "description": "查看日志", "options": [{ "name": ["-f", "--follow"], "description": "持续输出" }] },
+        { "name": "build", "description": "构建服务" },
+        { "name": "pull", "description": "拉取镜像" },
+        { "name": "exec", "description": "在服务中执行" },
+        { "name": "restart", "description": "重启服务" }
+      ]
+    },
+    { "name": "network", "description": "管理网络", "subcommands": [{ "name": "ls", "description": "列出" }, { "name": "create", "description": "创建" }, { "name": "rm", "description": "删除" }, { "name": "inspect", "description": "详情" }] },
+    { "name": "volume", "description": "管理卷", "subcommands": [{ "name": "ls", "description": "列出" }, { "name": "create", "description": "创建" }, { "name": "rm", "description": "删除" }, { "name": "prune", "description": "清理" }] },
+    { "name": "system", "description": "系统", "subcommands": [{ "name": "prune", "description": "清理未使用的数据", "options": [{ "name": ["-a", "--all"], "description": "包括未使用的镜像" }] }, { "name": "df", "description": "磁盘使用" }] }
+  ]
+}

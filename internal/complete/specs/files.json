@@ -1,0 +1,5 @@
+{
+  "name": ["code", "notepad", "cat", "type", "less", "more", "vim", "nvim", "del", "erase", "start", "explorer", "copy", "move", "ren", "rename", "head", "tail", "touch", "python", "py", "node"],
+  "description": "接受文件路径的命令",
+  "args": { "template": "filepaths" }
+}

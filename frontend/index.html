@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WTerm</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="tabbar">
+        <div id="tabs"></div>
+        <button id="new-tab" title="新建标签 (Ctrl+Shift+T)">+</button>
+        <button id="shell-menu-btn" title="选择 Shell">▾</button>
+        <div id="shell-menu" hidden></div>
+        <div id="toolbar">
+          <button id="tb-search" title="在滚动区中查找 (Ctrl+F / Ctrl+Shift+F)">⌕</button>
+          <button id="tb-history" title="命令历史 (Ctrl+Shift+H)">⏲</button>
+          <button id="tb-keys" title="快捷键 (Ctrl+Shift+/)">⌨</button>
+          <button id="tb-settings" title="设置 (Ctrl+,)">⚙</button>
+        </div>
+      </div>
+      <div id="terms"></div>
+      <div id="statusbar"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,38 @@
+{
+  "name": "claude",
+  "description": "Claude Code",
+  "options": [
+    { "name": ["-p", "--print"], "description": "非交互：输出结果后退出" },
+    { "name": ["-c", "--continue"], "description": "继续最近一次对话" },
+    { "name": ["-r", "--resume"], "description": "恢复指定会话", "args": { "name": "session-id" } },
+    { "name": ["--model"], "description": "使用的模型", "args": { "suggestions": ["sonnet", "opus", "haiku"] } },
+    { "name": ["--permission-mode"], "description": "权限模式", "args": { "suggestions": ["default", "acceptEdits", "plan", "bypassPermissions"] } },
+    { "name": ["--add-dir"], "description": "允许访问的额外目录", "args": { "template": "folders" } },
+    { "name": ["--allowedTools"], "description": "无需确认即可使用的工具", "args": { "name": "tools" } },
+    { "name": ["--disallowedTools"], "description": "禁用的工具", "args": { "name": "tools" } },
+    { "name": ["--output-format"], "description": "输出格式（配合 -p）", "args": { "suggestions": ["text", "json", "stream-json"] } },
+    { "name": ["--input-format"], "description": "输入格式（配合 -p）", "args": { "suggestions": ["text", "stream-json"] } },
+    { "name": ["--append-system-prompt"], "description": "追加系统提示词", "args": { "name": "prompt" } },
+    { "name": ["--max-turns"], "description": "非交互模式最大轮数", "args": { "name": "n" } },
+    { "name": ["--mcp-config"], "description": "加载 MCP 配置文件", "args": { "template": "filepaths" } },
+    { "name": ["--verbose"], "description": "详细日志" },
+    { "name": ["--dangerously-skip-permissions"], "description": "跳过所有权限确认（危险）" },
+    { "name": ["-v", "--version"], "description": "显示版本" },
+    { "name": ["-h", "--help"], "description": "帮助" }
+  ],
+  "subcommands": [
+    {
+      "name": "mcp", "description": "管理 MCP 服务器",
+      "subcommands": [
+        { "name": "add", "description": "添加服务器", "options": [{ "name": ["-s", "--scope"], "description": "作用域", "args": { "suggestions": ["local", "user", "project"] } }, { "name": ["-t", "--transport"], "description": "传输方式", "args": { "suggestions": ["stdio", "sse", "http"] } }, { "name": ["-e", "--env"], "description": "环境变量", "args": { "name": "KEY=value" } }] },
+        { "name": "add-json", "description": "用 JSON 添加服务器" },
+        { "name": "list", "description": "列出服务器" },
+        { "name": "get", "description": "查看服务器" },
+        { "name": "remove", "description": "删除服务器" },
+        { "name": "serve", "description": "把 Claude Code 作为 MCP 服务器运行" }
+      ]
+    },
+    { "name": "update", "description": "更新 Claude Code" },
+    { "name": "doctor", "description": "检查安装状态" }
+  ]
+}

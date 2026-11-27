@@ -1,0 +1,5 @@
+{
+  "name": ["cd", "chdir", "pushd", "sl", "mkdir", "md", "rmdir", "rd"],
+  "description": "接受目录的命令",
+  "args": { "template": "folders" }
+}

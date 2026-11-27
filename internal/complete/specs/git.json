@@ -1,0 +1,275 @@
+{
+  "name": "git",
+  "description": "分布式版本控制",
+  "options": [
+    { "name": ["-C"], "description": "在指定目录中运行", "args": { "template": "folders" } },
+    { "name": ["--version"], "description": "显示版本" },
+    { "name": ["--help", "-h"], "description": "帮助" }
+  ],
+  "subcommands": [
+    {
+      "name": "add", "description": "把文件加入暂存区",
+      "args": { "generator": "git-changed", "template": "filepaths" },
+      "options": [
+        { "name": ["-A", "--all"], "description": "暂存所有改动" },
+        { "name": ["-p", "--patch"], "description": "交互式选择片段" },
+        { "name": ["-u", "--update"], "description": "只暂存已跟踪文件" },
+        { "name": ["-n", "--dry-run"], "description": "只演示不执行" },
+        { "name": ["-f", "--force"], "description": "允许添加被忽略的文件" }
+      ]
+    },
+    {
+      "name": "commit", "description": "提交暂存的改动",
+      "options": [
+        { "name": ["-m", "--message"], "description": "提交信息", "args": { "name": "message" } },
+        { "name": ["-a", "--all"], "description": "自动暂存已跟踪文件的改动" },
+        { "name": ["--amend"], "description": "修改上一次提交" },
+        { "name": ["--no-edit"], "description": "沿用原提交信息" },
+        { "name": ["-v", "--verbose"], "description": "在编辑器中显示 diff" },
+        { "name": ["--fixup"], "description": "生成 fixup 提交", "args": { "name": "commit" } },
+        { "name": ["-S", "--gpg-sign"], "description": "GPG 签名" },
+        { "name": ["--allow-empty"], "description": "允许空提交" }
+      ]
+    },
+    {
+      "name": "checkout", "description": "切换分支或恢复文件",
+      "args": { "generator": "git-branches" },
+      "options": [
+        { "name": ["-b"], "description": "创建并切换到新分支", "args": { "name": "branch" } },
+        { "name": ["-B"], "description": "创建/重置并切换分支", "args": { "name": "branch" } },
+        { "name": ["--"], "description": "之后是文件路径" },
+        { "name": ["-f", "--force"], "description": "丢弃本地改动" }
+      ]
+    },
+    {
+      "name": "switch", "description": "切换分支",
+      "args": { "generator": "git-branches" },
+      "options": [
+        { "name": ["-c", "--create"], "description": "创建并切换到新分支", "args": { "name": "branch" } },
+        { "name": ["-C", "--force-create"], "description": "创建/重置并切换分支", "args": { "name": "branch" } },
+        { "name": ["--detach"], "description": "分离 HEAD" },
+        { "name": ["-"], "description": "切回上一个分支" }
+      ]
+    },
+    {
+      "name": "branch", "description": "列出、创建或删除分支",
+      "args": { "generator": "git-branches" },
+      "options": [
+        { "name": ["-d", "--delete"], "description": "删除分支", "args": { "generator": "git-branches" } },
+        { "name": ["-D"], "description": "强制删除分支", "args": { "generator": "git-branches" } },
+        { "name": ["-m", "--move"], "description": "重命名分支" },
+        { "name": ["-a", "--all"], "description": "包括远程分支" },
+        { "name": ["-r", "--remotes"], "description": "只列远程分支" },
+        { "name": ["-v", "--verbose"], "description": "显示最新提交" },
+        { "name": ["--show-current"], "description": "显示当前分支名" },
+        { "name": ["-u", "--set-upstream-to"], "description": "设置上游分支", "args": { "generator": "git-branches" } }
+      ]
+    },
+    {
+      "name": "status", "description": "显示工作区状态",
+      "options": [
+        { "name": ["-s", "--short"], "description": "简短格式" },
+        { "name": ["-b", "--branch"], "description": "显示分支信息" },
+        { "name": ["--porcelain"], "description": "机器可读格式" }
+      ]
+    },
+    {
+      "name": "diff", "description": "显示改动",
+      "args": { "generator": "git-changed", "template": "filepaths" },
+      "options": [
+        { "name": ["--staged", "--cached"], "description": "暂存区与 HEAD 的差异" },
+        { "name": ["--stat"], "description": "只显示统计" },
+        { "name": ["--name-only"], "description": "只显示文件名" },
+        { "name": ["-w", "--ignore-all-space"], "description": "忽略空白" }
+      ]
+    },
+    {
+      "name": "log", "description": "显示提交历史",
+      "options": [
+        { "name": ["--oneline"], "description": "每个提交一行" },
+        { "name": ["--graph"], "description": "画出分支图" },
+        { "name": ["--all"], "description": "所有分支" },
+        { "name": ["-n", "--max-count"], "description": "最多显示几条", "args": { "name": "n" } },
+        { "name": ["-p", "--patch"], "description": "显示改动内容" },
+        { "name": ["--stat"], "description": "显示文件统计" },
+        { "name": ["--author"], "description": "按作者过滤", "args": { "name": "pattern" } },
+        { "name": ["--since"], "description": "起始时间", "args": { "name": "date" } },
+        { "name": ["--decorate"], "description": "显示引用名" }
+      ]
+    },
+    {
+      "name": "pull", "description": "拉取并合并",
+      "args": { "generator": "git-remotes" },
+      "options": [
+        { "name": ["--rebase", "-r"], "description": "使用 rebase" },
+        { "name": ["--no-rebase"], "description": "使用 merge" },
+        { "name": ["--ff-only"], "description": "只允许快进" }
+      ]
+    },
+    {
+      "name": "push", "description": "推送到远程",
+      "args": { "generator": "git-remotes" },
+      "options": [
+        { "name": ["-u", "--set-upstream"], "description": "设置上游" },
+        { "name": ["-f", "--force"], "description": "强制推送" },
+        { "name": ["--force-with-lease"], "description": "安全的强制推送" },
+        { "name": ["--tags"], "description": "推送所有标签" },
+        { "name": ["-d", "--delete"], "description": "删除远程引用" }
+      ]
+    },
+    {
+      "name": "fetch", "description": "从远程获取",
+      "args": { "generator": "git-remotes" },
+      "options": [
+        { "name": ["--all"], "description": "所有远程" },
+        { "name": ["-p", "--prune"], "description": "清理已删除的远程分支" },
+        { "name": ["-t", "--tags"], "description": "获取所有标签" }
+      ]
+    },
+    {
+      "name": "merge", "description": "合并分支",
+      "args": { "generator": "git-branches" },
+      "options": [
+        { "name": ["--no-ff"], "description": "总是创建合并提交" },
+        { "name": ["--ff-only"], "description": "只允许快进" },
+        { "name": ["--squash"], "description": "压缩为一次改动" },
+        { "name": ["--abort"], "description": "放弃合并" },
+        { "name": ["--continue"], "description": "解决冲突后继续" }
+      ]
+    },
+    {
+      "name": "rebase", "description": "变基",
+      "args": { "generator": "git-branches" },
+      "options": [
+        { "name": ["-i", "--interactive"], "description": "交互式变基" },
+        { "name": ["--continue"], "description": "继续" },
+        { "name": ["--abort"], "description": "放弃" },
+        { "name": ["--skip"], "description": "跳过当前提交" },
+        { "name": ["--onto"], "description": "变基到", "args": { "generator": "git-branches" } }
+      ]
+    },
+    {
+      "name": "reset", "description": "重置 HEAD",
+      "args": { "suggestions": ["HEAD", "HEAD~1", "HEAD~2"], "template": "filepaths" },
+      "options": [
+        { "name": ["--soft"], "description": "保留暂存区和工作区" },
+        { "name": ["--mixed"], "description": "保留工作区（默认）" },
+        { "name": ["--hard"], "description": "丢弃所有改动" }
+      ]
+    },
+    {
+      "name": "restore", "description": "恢复文件",
+      "args": { "generator": "git-changed", "template": "filepaths" },
+      "options": [
+        { "name": ["-S", "--staged"], "description": "取消暂存" },
+        { "name": ["-s", "--source"], "description": "从指定提交恢复", "args": { "generator": "git-branches" } }
+      ]
+    },
+    {
+      "name": "stash", "description": "暂存当前改动",
+      "subcommands": [
+        { "name": "push", "description": "保存改动", "options": [{ "name": ["-m", "--message"], "description": "说明", "args": { "name": "message" } }, { "name": ["-u", "--include-untracked"], "description": "包括未跟踪文件" }] },
+        { "name": "pop", "description": "恢复并删除最近一次" },
+        { "name": "apply", "description": "恢复但保留" },
+        { "name": "list", "description": "列出" },
+        { "name": "show", "description": "显示内容", "options": [{ "name": ["-p", "--patch"], "description": "显示 diff" }] },
+        { "name": "drop", "description": "删除一项" },
+        { "name": "clear", "description": "全部删除" }
+      ],
+      "options": [{ "name": ["-u", "--include-untracked"], "description": "包括未跟踪文件" }]
+    },
+    {
+      "name": "clone", "description": "克隆仓库",
+      "options": [
+        { "name": ["--depth"], "description": "浅克隆深度", "args": { "name": "depth" } },
+        { "name": ["-b", "--branch"], "description": "检出指定分支", "args": { "name": "branch" } },
+        { "name": ["--recursive", "--recurse-submodules"], "description": "同时克隆子模块" }
+      ]
+    },
+    { "name": "init", "description": "创建空仓库" },
+    {
+      "name": "remote", "description": "管理远程",
+      "options": [{ "name": ["-v", "--verbose"], "description": "显示 URL" }],
+      "subcommands": [
+        { "name": "add", "description": "添加远程" },
+        { "name": ["remove", "rm"], "description": "删除远程", "args": { "generator": "git-remotes" } },
+        { "name": "rename", "description": "重命名", "args": { "generator": "git-remotes" } },
+        { "name": "set-url", "description": "修改 URL", "args": { "generator": "git-remotes" } },
+        { "name": "get-url", "description": "显示 URL", "args": { "generator": "git-remotes" } }
+      ]
+    },
+    {
+      "name": "tag", "description": "管理标签",
+      "options": [
+        { "name": ["-a", "--annotate"], "description": "附注标签" },
+        { "name": ["-d", "--delete"], "description": "删除标签" },
+        { "name": ["-m", "--message"], "description": "说明", "args": { "name": "message" } },
+        { "name": ["-l", "--list"], "description": "列出标签" }
+      ]
+    },
+    {
+      "name": "cherry-pick", "description": "应用指定提交",
+      "args": { "generator": "git-branches" },
+      "options": [
+        { "name": ["--continue"], "description": "继续" },
+        { "name": ["--abort"], "description": "放弃" },
+        { "name": ["-n", "--no-commit"], "description": "不自动提交" }
+      ]
+    },
+    { "name": "revert", "description": "撤销某次提交", "options": [{ "name": ["--no-edit"], "description": "沿用默认信息" }] },
+    { "name": "show", "description": "显示对象", "args": { "generator": "git-branches" } },
+    { "name": "blame", "description": "逐行显示作者", "args": { "template": "filepaths" } },
+    { "name": "mv", "description": "移动或重命名", "args": { "template": "filepaths" } },
+    {
+      "name": "rm", "description": "删除文件",
+      "args": { "template": "filepaths" },
+      "options": [
+        { "name": ["--cached"], "description": "只从索引中删除" },
+        { "name": ["-r"], "description": "递归" },
+        { "name": ["-f", "--force"], "description": "强制" }
+      ]
+    },
+    {
+      "name": "config", "description": "读写配置",
+      "options": [
+        { "name": ["--global"], "description": "用户级配置" },
+        { "name": ["--local"], "description": "仓库级配置" },
+        { "name": ["--system"], "description": "系统级配置" },
+        { "name": ["-l", "--list"], "description": "列出全部" },
+        { "name": ["--get"], "description": "读取" },
+        { "name": ["--unset"], "description": "删除" },
+        { "name": ["-e", "--edit"], "description": "用编辑器打开" }
+      ],
+      "args": { "suggestions": ["user.name", "user.email", "core.autocrlf", "core.editor", "init.defaultBranch", "pull.rebase", "push.autoSetupRemote"] }
+    },
+    {
+      "name": "worktree", "description": "管理工作树",
+      "subcommands": [
+        { "name": "add", "description": "新建工作树", "args": { "template": "folders" } },
+        { "name": "list", "description": "列出" },
+        { "name": "remove", "description": "删除", "args": { "template": "folders" } },
+        { "name": "prune", "description": "清理" }
+      ]
+    },
+    {
+      "name": "submodule", "description": "管理子模块",
+      "subcommands": [
+        { "name": "update", "description": "更新", "options": [{ "name": ["--init"], "description": "初始化" }, { "name": ["--recursive"], "description": "递归" }, { "name": ["--remote"], "description": "拉取远程最新" }] },
+        { "name": "add", "description": "添加" },
+        { "name": "status", "description": "状态" }
+      ]
+    },
+    {
+      "name": "clean", "description": "删除未跟踪文件",
+      "options": [
+        { "name": ["-f", "--force"], "description": "必须指定才会删除" },
+        { "name": ["-d"], "description": "包括目录" },
+        { "name": ["-n", "--dry-run"], "description": "只演示" },
+        { "name": ["-x"], "description": "包括被忽略的文件" }
+      ]
+    },
+    { "name": "reflog", "description": "引用日志" },
+    { "name": "grep", "description": "在跟踪文件中搜索", "options": [{ "name": ["-n", "--line-number"], "description": "显示行号" }, { "name": ["-i", "--ignore-case"], "description": "忽略大小写" }] },
+    { "name": "bisect", "description": "二分查找问题提交", "subcommands": [{ "name": "start", "description": "开始" }, { "name": "good", "description": "标记为好" }, { "name": "bad", "description": "标记为坏" }, { "name": "reset", "description": "结束" }] }
+  ]
+}

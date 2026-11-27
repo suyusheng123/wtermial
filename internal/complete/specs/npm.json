@@ -1,0 +1,45 @@
+{
+  "name": ["npm", "pnpm"],
+  "description": "Node.js 包管理器",
+  "options": [
+    { "name": ["-v", "--version"], "description": "显示版本" },
+    { "name": ["-h", "--help"], "description": "帮助" }
+  ],
+  "subcommands": [
+    {
+      "name": ["install", "i", "add"], "description": "安装依赖",
+      "options": [
+        { "name": ["-D", "--save-dev"], "description": "作为开发依赖" },
+        { "name": ["-g", "--global"], "description": "全局安装" },
+        { "name": ["-E", "--save-exact"], "description": "锁定精确版本" },
+        { "name": ["-O", "--save-optional"], "description": "作为可选依赖" },
+        { "name": ["--no-save"], "description": "不写入 package.json" },
+        { "name": ["--force"], "description": "强制" },
+        { "name": ["--legacy-peer-deps"], "description": "忽略 peer 依赖冲突" }
+      ]
+    },
+    { "name": ["uninstall", "rm", "remove", "un"], "description": "卸载依赖", "args": { "generator": "npm-deps" }, "options": [{ "name": ["-g", "--global"], "description": "全局" }, { "name": ["-D", "--save-dev"], "description": "从开发依赖中移除" }] },
+    { "name": ["run", "run-script"], "description": "运行 package.json 脚本", "args": { "generator": "npm-scripts" } },
+    { "name": ["test", "t"], "description": "运行 test 脚本" },
+    { "name": "start", "description": "运行 start 脚本" },
+    { "name": "ci", "description": "按锁文件干净安装" },
+    { "name": "init", "description": "创建 package.json", "options": [{ "name": ["-y", "--yes"], "description": "使用默认值" }] },
+    { "name": ["update", "up"], "description": "更新依赖", "args": { "generator": "npm-deps" } },
+    { "name": "outdated", "description": "列出过期依赖" },
+    { "name": ["ls", "list"], "description": "列出已安装依赖", "options": [{ "name": ["--depth"], "description": "深度", "args": { "name": "n" } }, { "name": ["-g", "--global"], "description": "全局" }] },
+    { "name": "publish", "description": "发布包", "options": [{ "name": ["--tag"], "description": "发布标签", "args": { "name": "tag" } }, { "name": ["--access"], "description": "访问级别", "args": { "suggestions": ["public", "restricted"] } }] },
+    { "name": "audit", "description": "安全审计", "subcommands": [{ "name": "fix", "description": "自动修复" }] },
+    { "name": ["exec", "x"], "description": "运行包里的命令" },
+    { "name": "cache", "description": "管理缓存", "subcommands": [{ "name": "clean", "description": "清理", "options": [{ "name": ["--force"], "description": "强制" }] }, { "name": "verify", "description": "校验" }] },
+    { "name": ["config", "c"], "description": "管理配置", "subcommands": [{ "name": "get", "description": "读取" }, { "name": "set", "description": "设置" }, { "name": "list", "description": "列出" }, { "name": "delete", "description": "删除" }] },
+    { "name": "version", "description": "升级包版本", "args": { "suggestions": ["patch", "minor", "major", "prerelease"] } },
+    { "name": ["view", "info", "show"], "description": "查看包信息" },
+    { "name": "link", "description": "链接本地包" },
+    { "name": "pack", "description": "打包为 tarball" },
+    { "name": "prune", "description": "删除多余依赖" },
+    { "name": "dedupe", "description": "去重依赖" },
+    { "name": "doctor", "description": "检查环境" },
+    { "name": "login", "description": "登录" },
+    { "name": "whoami", "description": "当前用户" }
+  ]
+}

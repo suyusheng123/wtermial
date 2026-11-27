@@ -1,0 +1,27 @@
+{
+  "name": ["pip", "pip3"],
+  "description": "Python 包管理器",
+  "subcommands": [
+    {
+      "name": "install", "description": "安装包",
+      "options": [
+        { "name": ["-r", "--requirement"], "description": "从文件安装", "args": { "template": "filepaths" } },
+        { "name": ["-U", "--upgrade"], "description": "升级" },
+        { "name": ["-e", "--editable"], "description": "可编辑模式", "args": { "template": "folders" } },
+        { "name": ["--user"], "description": "安装到用户目录" },
+        { "name": ["--pre"], "description": "包括预发布版本" },
+        { "name": ["-i", "--index-url"], "description": "包索引地址", "args": { "name": "url" } },
+        { "name": ["--no-cache-dir"], "description": "不使用缓存" }
+      ]
+    },
+    { "name": "uninstall", "description": "卸载包", "options": [{ "name": ["-y", "--yes"], "description": "不确认" }, { "name": ["-r", "--requirement"], "description": "按文件卸载", "args": { "template": "filepaths" } }] },
+    { "name": "list", "description": "列出已安装", "options": [{ "name": ["-o", "--outdated"], "description": "只显示过期的" }, { "name": ["--format"], "description": "格式", "args": { "suggestions": ["columns", "freeze", "json"] } }] },
+    { "name": "show", "description": "显示包信息" },
+    { "name": "freeze", "description": "输出已安装列表" },
+    { "name": "download", "description": "下载包" },
+    { "name": "wheel", "description": "构建 wheel" },
+    { "name": "check", "description": "检查依赖" },
+    { "name": "config", "description": "管理配置" },
+    { "name": "cache", "description": "管理缓存", "subcommands": [{ "name": "purge", "description": "清空" }, { "name": "list", "description": "列出" }, { "name": "dir", "description": "缓存目录" }] }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "name": "winget",
+  "description": "Windows 程序包管理器",
+  "subcommands": [
+    {
+      "name": ["install", "add"], "description": "安装程序包",
+      "options": [
+        { "name": ["--id"], "description": "按 ID", "args": { "name": "id" } },
+        { "name": ["-e", "--exact"], "description": "精确匹配" },
+        { "name": ["-v", "--version"], "description": "指定版本", "args": { "name": "version" } },
+        { "name": ["-s", "--source"], "description": "来源", "args": { "suggestions": ["winget", "msstore"] } },
+        { "name": ["--scope"], "description": "安装范围", "args": { "suggestions": ["user", "machine"] } },
+        { "name": ["-i", "--interactive"], "description": "交互式安装" },
+        { "name": ["-h", "--silent"], "description": "静默安装" },
+        { "name": ["-l", "--location"], "description": "安装位置", "args": { "template": "folders" } },
+        { "name": ["--accept-package-agreements"], "description": "接受包协议" },
+        { "name": ["--accept-source-agreements"], "description": "接受来源协议" },
+        { "name": ["--force"], "description": "强制" }
+      ]
+    },
+    { "name": ["search", "find"], "description": "搜索程序包", "options": [{ "name": ["--id"], "description": "按 ID", "args": { "name": "id" } }, { "name": ["-s", "--source"], "description": "来源", "args": { "suggestions": ["winget", "msstore"] } }] },
+    { "name": ["list", "ls"], "description": "列出已安装", "options": [{ "name": ["--upgrade-available"], "description": "只显示可升级的" }] },
+    { "name": ["upgrade", "update"], "description": "升级", "options": [{ "name": ["--all", "-r", "--recurse"], "description": "全部升级" }, { "name": ["--include-unknown", "-u"], "description": "包括版本未知的" }, { "name": ["--id"], "description": "按 ID", "args": { "name": "id" } }, { "name": ["-e", "--exact"], "description": "精确匹配" }] },
+    { "name": ["uninstall", "remove", "rm"], "description": "卸载", "options": [{ "name": ["--id"], "description": "按 ID", "args": { "name": "id" } }, { "name": ["-e", "--exact"], "description": "精确匹配" }] },
+    { "name": ["show", "view"], "description": "显示程序包信息" },
+    { "name": "source", "description": "管理来源", "subcommands": [{ "name": "list", "description": "列出" }, { "name": "update", "description": "更新" }, { "name": "add", "description": "添加" }, { "name": "remove", "description": "删除" }, { "name": "reset", "description": "重置" }] },
+    { "name": "export", "description": "导出已安装列表", "options": [{ "name": ["-o", "--output"], "description": "输出文件", "args": { "template": "filepaths" } }] },
+    { "name": "import", "description": "从文件安装", "options": [{ "name": ["-i", "--import-file"], "description": "导入文件", "args": { "template": "filepaths" } }] },
+    { "name": "pin", "description": "固定版本", "subcommands": [{ "name": "add", "description": "添加" }, { "name": "remove", "description": "删除" }, { "name": "list", "description": "列出" }] },
+    { "name": "settings", "description": "打开设置" },
+    { "name": "hash", "description": "计算安装程序哈希", "args": { "template": "filepaths" } }
+  ]
+}
