@@ -1,6 +1,6 @@
 import '@xterm/xterm/css/xterm.css';
 import './style.css';
-import { CloseAllSessions, GetEndpoint, ListShells, ReportStress, StressConfig } from '../wailsjs/go/main/App';
+import { CloseAllSessions, CrashReports, GetEndpoint, ListShells, LogFrontend, OpenPanicDir, ReportStress, StressConfig } from '../wailsjs/go/main/App';
 import { Transport } from './transport';
 import { TabManager, toast } from './tabs';
 import { applyUiTheme, settings } from './settings';
@@ -8,8 +8,9 @@ import { SettingsWindow } from './settingsWindow';
 import { ShortcutsPanel } from './shortcuts';
 import { EventsOn } from '../wailsjs/runtime/runtime';
 import { StatusBar } from './statusbar';
+import { setBlurOverride } from './termView';
 import { selftest } from './selftest';
-import { stress, measureFps, measureEcho, type StressOptions } from './stress';
+import { stress, profile, measureFps, measureEcho, type StressOptions } from './stress';
 
 async function main() {
   const [ep, shells] = await Promise.all([GetEndpoint(), ListShells(), settings.load()]);
@@ -130,7 +131,10 @@ async function main() {
     let result: unknown;
     try {
       const cfg = JSON.parse(stressCfg) as StressOptions & { selftest?: boolean };
-      result = cfg.selftest ? await selftest(tabs) : await stress(tabs, transport, cfg);
+      const p = cfg as unknown as { profile?: boolean; tabs?: number; rate?: number; seconds?: number; idle?: boolean; hidden?: boolean; blur?: boolean; jsprofile?: boolean; trimEcho?: boolean; use?: number; run?: string; diag?: boolean; dom?: boolean; edit?: string; select?: string; wait?: number; steps?: { keys?: string; wait?: number }[]; via?: string; paste?: boolean; selectEnd?: string; uninstallUi?: { keep?: boolean; go?: boolean } };
+      // Test runs must not depend on whether the test window got focus.
+      setBlurOverride(!!p.blur);
+      result = cfg.selftest ? await selftest(tabs) : p.profile ? await profile(tabs, transport, p) : await stress(tabs, transport, cfg);
     } catch (e) {
       // Last screen lines of every tab, to see what went wrong.
       const screens = tabs.tabs.map((t) => {
@@ -147,6 +151,38 @@ async function main() {
   }
 }
 
-main().catch((e) => {
-  document.body.innerHTML = `<pre class="fatal">启动失败: ${String(e)}</pre>`;
-});
+/** Uncaught frontend errors go to the runtime log (at most 20 a minute). */
+function installErrorLog() {
+  let windowStart = 0;
+  let count = 0;
+  const report = (what: string, err: unknown) => {
+    const now = Date.now();
+    if (now - windowStart > 60_000) {
+      if (count > 20) void LogFrontend('warn', `${count - 20} more errors were not logged`).catch(() => undefined);
+      windowStart = now;
+      count = 0;
+    }
+    if (++count > 20) return;
+    const text = err instanceof Error ? `${err.name}: ${err.message}\n${err.stack ?? ''}` : String(err);
+    void LogFrontend('error', `${what}: ${text}`).catch(() => undefined);
+  };
+  window.addEventListener('error', (e) => report(`uncaught error at ${e.filename}:${e.lineno}:${e.colno}`, e.error ?? e.message));
+  window.addEventListener('unhandledrejection', (e) => report('unhandled promise rejection', e.reason));
+}
+
+/** Point the user once to the panic reports an earlier run left behind. */
+async function announceCrashes() {
+  const found = (await CrashReports().catch(() => null)) ?? [];
+  if (!found.length) return;
+  const name = found[found.length - 1].split(/[\\/]/).pop();
+  const msg = found.length > 1 ? `WTerm 之前异常退出过 ${found.length} 次，已保存 panic 日志（最新：${name}）` : `WTerm 上次异常退出，已保存 panic 日志：${name}`;
+  toast(msg, () => void OpenPanicDir().catch(() => undefined), 12000, '点击打开 panic 日志目录');
+}
+
+installErrorLog();
+main()
+  .then(announceCrashes)
+  .catch((e) => {
+    void LogFrontend('error', `startup failed: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`).catch(() => undefined);
+    document.body.innerHTML = `<pre class="fatal">启动失败: ${String(e)}</pre>`;
+  });

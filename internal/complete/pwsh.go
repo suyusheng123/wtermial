@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unicode/utf16"
 
 	"golang.org/x/sys/windows"
@@ -82,8 +83,13 @@ type pwshHelper struct {
 	dead   chan struct{}
 	busy   atomic.Bool
 	nextID atomic.Int64
-	ready  atomic.Bool // answered at least once (module loading done)
+	ready  atomic.Bool  // answered at least once (module loading done)
+	used   atomic.Int64 // unix nanos of the last request
 }
+
+// pwshIdle is how long the helper may sit unused before it is stopped. It
+// costs ~65 MB and restarts on the next PowerShell completion request.
+const pwshIdle = 3 * time.Minute
 
 var errBusy = errors.New("pwsh helper busy")
 
@@ -132,7 +138,49 @@ func (h *pwshHelper) start() error {
 	}()
 	h.cmd, h.stdin, h.lines, h.dead = cmd, stdin, lines, dead
 	h.ready.Store(false)
+	h.used.Store(time.Now().UnixNano())
+	go h.reapWhenIdle(cmd, dead)
 	return nil
+}
+
+// reapWhenIdle stops this helper process once it has gone unused for pwshIdle.
+func (h *pwshHelper) reapWhenIdle(cmd *exec.Cmd, dead chan struct{}) {
+	t := time.NewTicker(pwshIdle / 6)
+	defer t.Stop()
+	for {
+		select {
+		case <-dead:
+			return
+		case <-t.C:
+		}
+		if time.Since(time.Unix(0, h.used.Load())) < pwshIdle || !h.busy.CompareAndSwap(false, true) {
+			continue
+		}
+		h.mu.Lock()
+		if h.cmd == cmd {
+			h.stdin.Close()
+			cmd.Process.Kill()
+		}
+		h.mu.Unlock()
+		h.busy.Store(false)
+		return
+	}
+}
+
+// warming reports whether the helper is running but has not answered yet
+// (PowerShell is still loading its modules).
+func (h *pwshHelper) warming() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.cmd == nil {
+		return false
+	}
+	select {
+	case <-h.dead:
+		return false
+	default:
+	}
+	return !h.ready.Load()
 }
 
 // Warm starts the helper and runs one completion so modules are loaded
@@ -147,6 +195,7 @@ func (h *pwshHelper) complete(ctx context.Context, line string, cursor int, cwd 
 		return nil, errBusy
 	}
 	defer h.busy.Store(false)
+	h.used.Store(time.Now().UnixNano())
 	h.mu.Lock()
 	if err := h.start(); err != nil {
 		h.mu.Unlock()

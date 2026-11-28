@@ -5,7 +5,9 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"time"
 
+	"wterm/internal/applog"
 	"wterm/internal/history"
 	"wterm/internal/pty"
 	"wterm/internal/shellinteg"
@@ -27,6 +29,8 @@ type Manager struct {
 	nextID   atomic.Uint32
 	prewarm  string // shell id to keep warm ("" = off)
 	closed   bool
+	fg       func() bool // is WTerm the foreground window (nil = assume yes)
+	trimOff  atomic.Bool
 }
 
 // NewManager creates a manager. prewarmShell is the shell id to keep warm;
@@ -47,7 +51,83 @@ func NewManager(sink Sink, hist *history.Store, prewarmShell string, extraEnv ma
 	}
 	m.prewarm = prewarmShell
 	go m.fillSpare()
+	go m.trimLoop()
 	return m
+}
+
+// TrimIdle is how long a session (or the spare) must be quiet before its
+// processes' working sets are handed back to Windows. A shell at its prompt
+// keeps ~70 MB resident that it does not touch until the next keystroke;
+// trimmed, it shows ~2-5 MB and faults back in within milliseconds.
+const (
+	TrimIdle       = 5 * time.Second  // the tab you look at: between commands
+	TrimIdleHidden = 10 * time.Second // background tabs
+	TrimIdleSpare  = 3 * time.Second  // the prewarmed shell, once its prompt is up
+)
+
+// TrimChildrenBackground is how long the WTerm window must be in the
+// background before programs running in the visible tab (an AI CLI's
+// node.exe) may be trimmed too. While you look at WTerm they are never
+// trimmed: a resize or keystroke would fault their whole heap back in at
+// once and stall them (Ink re-renders everything on SIGWINCH).
+const TrimChildrenBackground = 60 * time.Second
+
+// SetTrim turns working-set trimming on (default) or off.
+func (m *Manager) SetTrim(on bool) { m.trimOff.Store(!on) }
+
+// TrimEnabled reports whether working-set trimming is on.
+func (m *Manager) TrimEnabled() bool { return !m.trimOff.Load() }
+
+// SetForeground installs the check for "WTerm is the foreground window"
+// (nil = always foreground).
+func (m *Manager) SetForeground(f func() bool) {
+	m.mu.Lock()
+	m.fg = f
+	m.mu.Unlock()
+}
+
+func (m *Manager) trimLoop() {
+	var bgSince time.Time
+	for range time.Tick(2 * time.Second) {
+		m.mu.Lock()
+		if m.closed {
+			m.mu.Unlock()
+			return
+		}
+		fgFn := m.fg
+		m.mu.Unlock()
+		if fgFn == nil || fgFn() {
+			bgSince = time.Time{}
+		} else if bgSince.IsZero() {
+			bgSince = time.Now()
+		}
+		if m.trimOff.Load() {
+			continue
+		}
+		windowAway := !bgSince.IsZero() && time.Since(bgSince) >= TrimChildrenBackground
+		type job struct {
+			s        *Session
+			idle     time.Duration
+			children bool
+		}
+		m.mu.Lock()
+		list := make([]job, 0, len(m.sessions)+len(m.spare))
+		for _, s := range m.sessions {
+			idle := TrimIdle
+			hidden := !s.visible.Load()
+			if hidden {
+				idle = TrimIdleHidden
+			}
+			list = append(list, job{s, idle, hidden || windowAway})
+		}
+		for _, s := range m.spare {
+			list = append(list, job{s, TrimIdleSpare, true}) // nobody uses it until a tab opens
+		}
+		m.mu.Unlock()
+		for _, j := range list {
+			j.s.TrimIfIdle(j.idle, j.children)
+		}
+	}
 }
 
 // Shells returns the detected shells.
@@ -83,9 +163,11 @@ func (m *Manager) spawn(sh Shell, cols, rows int, dir string) (*Session, error) 
 	l := shellinteg.Prepare(sh.Kind, sh.Exe, sh.Args, nonce, nil)
 	p, err := pty.Start(pty.Options{Cmdline: l.Cmdline, Dir: dir, Env: m.env(sh, l.Env), Cols: cols, Rows: rows})
 	if err != nil {
+		applog.Error("start %s (%s) failed: %v", sh.Name, l.Cmdline, err)
 		return nil, fmt.Errorf("start %s: %w", sh.Name, err)
 	}
 	id := m.nextID.Add(1)
+	applog.Info("session %d: started %s (pid %d, %dx%d, conpty %s)", id, sh.Name, p.Pid(), cols, rows, pty.Backend())
 	var record func(history.Entry)
 	if m.hist != nil {
 		record = m.hist.Add
@@ -128,7 +210,23 @@ func (m *Manager) fillSpare() {
 	}
 	m.spare[sh.ID] = s
 	m.mu.Unlock()
+	// A spare shell costs a whole PowerShell (~70 MB). Drop it when no tab
+	// was opened for a while; the next Create starts a new one.
+	time.AfterFunc(spareTTL, func() {
+		m.mu.Lock()
+		stale := m.spare[sh.ID] == s
+		if stale {
+			delete(m.spare, sh.ID)
+		}
+		m.mu.Unlock()
+		if stale {
+			s.Close()
+		}
+	})
 }
+
+// spareTTL is how long an unused prewarmed shell is kept.
+const spareTTL = 5 * time.Minute
 
 // Create starts (or takes a prewarmed) session for the given client. dir
 // is the starting directory ("" = home; the prewarmed shell starts there).

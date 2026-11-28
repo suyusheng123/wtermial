@@ -1,5 +1,6 @@
 import { renderShortcuts } from './shortcuts';
-import { ListFonts, OpenConfig, ResetConfig, SaveConfig, SystemNotify } from '../wailsjs/go/main/App';
+import { rendererStatus } from './webglPool';
+import { GetLogDirs, ListFonts, OpenConfig, OpenLogDir, OpenPanicDir, ResetConfig, SaveConfig, SystemNotify, Uninstall, UninstallInfo } from '../wailsjs/go/main/App';
 import { BUILTIN_THEMES, resolveTheme, settings, type Settings } from './settings';
 import type { ShellInfo } from './tabs';
 
@@ -427,6 +428,16 @@ export class SettingsWindow {
       this.row('选中即复制', '用鼠标选中文字后自动复制', this.toggle(s.copyOnSelect, (v) => this.change({ copyOnSelect: v }))),
       this.row('多行粘贴确认', '在命令提示符下粘贴多行时先确认（每行都会立即执行）', this.toggle(s.pasteWarning, (v) => this.change({ pasteWarning: v }))),
       this.row(
+        '渲染方式',
+        `当前：${rendererStatus}。虚拟机、远程桌面等没有真显卡的环境里 WebGL 由 CPU 模拟，非常耗 CPU（尤其是 Claude Code 这类 AI 工具），"自动"会在这时改用 DOM`,
+        this.select([['auto', '自动（推荐）'], ['webgl', 'WebGL（显卡加速）'], ['dom', 'DOM（省 CPU，适合虚拟机）']], s.renderer, (v) => this.change({ renderer: v })),
+      ),
+      this.row(
+        '内存回收',
+        '"自动"会把空闲 shell、后台标签页，以及 WTerm 在后台时的界面进程的内存交还给 Windows（前台正在用的 AI 工具不回收，避免拖动窗口时卡顿）；"关闭"则从不回收，任务管理器里的内存数字会更高',
+        this.select([['auto', '自动（推荐）'], ['off', '关闭']], s.memoryTrim, (v) => this.change({ memoryTrim: v })),
+      ),
+      this.row(
         'ConPTY',
         `当前：${this.conptyInfo}。更改后需重启 WTerm`,
         this.select([['bundled', '内置新版（推荐）'], ['system', 'Windows 自带']], s.conpty, (v) => this.change({ conpty: v })),
@@ -456,5 +467,105 @@ export class SettingsWindow {
       }
     };
     b.append(this.row('恢复默认', '', reset));
+
+    // Logs: runtime log (rotated daily / at 10 MB, archived as .gz) and panic reports.
+    const s = settings.current;
+    b.append(
+      this.row(
+        '日志级别',
+        '运行日志记录的最低级别；日志按天或每满 10 MB 轮转，旧日志压缩到 archive 目录，保留 30 天',
+        this.select([['info', '信息（info）'], ['warn', '警告（warn）'], ['error', '错误（error）']], s.logLevel, (v) => this.change({ logLevel: v })),
+      ),
+    );
+    const logPath = h('code', 'set-path', '');
+    const openLog = h('button', 'set-button', '打开日志目录');
+    openLog.onclick = () => OpenLogDir().catch((e) => (this.status.textContent = String(e)));
+    const logBox = h('div', 'set-inline');
+    logBox.append(openLog, logPath);
+    b.append(this.row('运行日志', 'wterm.log 是当前日志，archive 里是压缩归档', logBox));
+    const panicPath = h('code', 'set-path', '');
+    const openPanic = h('button', 'set-button', '打开 panic 目录');
+    openPanic.onclick = () => OpenPanicDir().catch((e) => (this.status.textContent = String(e)));
+    const panicBox = h('div', 'set-inline');
+    panicBox.append(openPanic, panicPath);
+    b.append(this.row('panic 日志', 'WTerm 崩溃时的错误报告（含所有 goroutine 的调用栈），保留最近 50 份', panicBox));
+    void GetLogDirs()
+      .then((d) => {
+        logPath.textContent = logPath.title = d.log;
+        panicPath.textContent = panicPath.title = d.panic;
+      })
+      .catch(() => undefined);
+
+    // Uninstall: list what goes, then a detached cleanup runs after WTerm quits.
+    const un = h('button', 'set-button danger', '卸载…');
+    const panel = h('div', 'uninstall-panel');
+    panel.hidden = true;
+    un.onclick = async () => {
+      if (!panel.hidden) {
+        panel.hidden = true;
+        return;
+      }
+      panel.replaceChildren(h('div', 'set-hint', '正在统计…'));
+      panel.hidden = false;
+      const plan = await UninstallInfo().catch((e) => {
+        panel.replaceChildren(h('div', 'set-hint', String(e)));
+        return null;
+      });
+      if (plan) this.renderUninstall(panel, plan);
+    };
+    b.append(this.row('卸载 WTerm', '删除 WTerm 留在这台电脑上的设置、历史、缓存和通知注册，然后退出', un), panel);
+  }
+
+  private renderUninstall(panel: HTMLElement, plan: Awaited<ReturnType<typeof UninstallInfo>>) {
+    const fmt = (n: number) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`);
+    const check = (label: string, on: boolean) => {
+      const l = h('label', 'uninstall-opt');
+      const c = document.createElement('input');
+      c.type = 'checkbox';
+      c.checked = on;
+      l.append(c, document.createTextNode(' ' + label));
+      return { l, c };
+    };
+    const keep = check('保留设置和命令历史（以后重新使用 WTerm 时还在）', false);
+    const exe = check('同时删除程序文件', !plan.test);
+    const list = h('ul', 'uninstall-list');
+    const draw = () => {
+      list.replaceChildren();
+      for (const it of plan.items ?? []) {
+        if (!it.exists || (keep.c.checked && it.user)) continue;
+        const li = h('li');
+        li.append(h('span', 'uninstall-label', it.label), h('code', 'set-path', it.path), h('span', 'uninstall-size', it.key ? '' : fmt(it.bytes)));
+        list.append(li);
+      }
+      if (exe.c.checked) {
+        const li = h('li');
+        li.append(h('span', 'uninstall-label', '程序文件'), h('code', 'set-path', plan.exe));
+        list.append(li);
+      }
+    };
+    keep.c.onchange = draw;
+    exe.c.onchange = draw;
+    draw();
+    const go = h('button', 'set-button danger', '卸载并退出') as HTMLButtonElement;
+    const cancel = h('button', 'set-button', '取消');
+    cancel.onclick = () => (panel.hidden = true);
+    const msg = h('div', 'set-hint');
+    if (plan.others > 0) {
+      msg.textContent = `还有 ${plan.others} 个 WTerm 窗口在运行，请先关闭它们。`;
+      go.disabled = true;
+    } else {
+      msg.textContent = '删除后无法恢复。WTerm 会立即退出，清理在几秒内完成。';
+    }
+    go.onclick = async () => {
+      go.disabled = true;
+      msg.textContent = '正在卸载，WTerm 即将退出…';
+      await Uninstall(keep.c.checked, exe.c.checked).catch((e) => {
+        msg.textContent = String(e);
+        go.disabled = false;
+      });
+    };
+    const actions = h('div', 'uninstall-actions');
+    actions.append(go, cancel);
+    panel.replaceChildren(h('div', 'uninstall-title', '将删除：'), list, keep.l, exe.l, msg, actions);
   }
 }

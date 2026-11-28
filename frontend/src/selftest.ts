@@ -1,6 +1,6 @@
 // End-to-end checks of shell integration in the real window. Started with
 // WTERM_STRESS='{"selftest":true}' (results go to WTERM_STRESS_OUT).
-import { GetConfig, GetEndpoint, ResetConfig, SearchHistory, Stats, WriteConfigForTest } from '../wailsjs/go/main/App';
+import { GetConfig, GetEndpoint, ResetConfig, SearchHistory, Stats, ToolPath, WriteConfigForTest } from '../wailsjs/go/main/App';
 import { ClipboardGetText } from '../wailsjs/runtime/runtime';
 import { settings } from './settings';
 import type { TabManager } from './tabs';
@@ -137,8 +137,113 @@ export async function selftest(tabs: TabManager) {
   await m5(tabs, ps, cmd, check);
   await m6(tabs, ps, cmd, check);
   await m7(tabs, ps, check);
+  await m8(tabs, cmd, check);
 
   return { passed: fails.length === 0, fails, results };
+}
+
+/** Same checksum as cmd/tuiedit. */
+function tuiSum(s: string) {
+  let n = 0;
+  for (const c of s) n = (n * 31 + c.codePointAt(0)!) % 1000003;
+  return n;
+}
+
+/** M8: deleting a selection inside a running program's input box (AI CLIs). */
+async function m8(tabs: TabManager, cmd: TermView, check: (n: string, ok: boolean, d?: unknown) => void) {
+  await m8run(tabs, cmd, check, "tui", "");
+  await m8run(tabs, cmd, check, "tuiInk", " -ink"); // hidden cursor, drawn by the program (Claude Code)
+  // Ink-like input reading: several keys in one read are dropped as "text".
+  await m8run(tabs, cmd, check, "tuiChunky", " -ink -chunky");
+  // Slow redraw: a key arriving before the previous one is drawn is lost.
+  await m8run(tabs, cmd, check, "tuiLossy", " -ink -lossy");
+}
+
+async function m8run(tabs: TabManager, cmd: TermView, check0: (n: string, ok: boolean, d?: unknown) => void, prefix: string, args: string) {
+  const check = (n: string, ok: boolean, d?: unknown) => check0(n.replace(/^tui/, prefix), ok, d);
+  const tool = await ToolPath('tuiedit');
+  if (!tool) {
+    check('tui.tool', false, 'build/tools/tuiedit.exe missing');
+    return;
+  }
+  tabs.activateView(cmd);
+  await until('cmd prompt', () => cmd.integ.phase === 'input');
+  cmd.term.input(`"${tool}"${args}`, true);
+  await sleep(60);
+  pressEnter(cmd);
+  const t = cmd.term;
+  const screen = () => {
+    const b = t.buffer.active;
+    const out: string[] = [];
+    for (let y = 0; y < b.length; y++) out.push(b.getLine(y)?.translateToString(true) ?? '');
+    return out;
+  };
+  const status = () => screen().filter((l) => l.startsWith('len=')).pop() ?? '';
+  const want = (s: string) => `len=${[...s].length} sum=${tuiSum(s)}`;
+  const boxRow = () => screen().map((l, i) => (l.startsWith('> ') ? i : -1)).filter((i) => i >= 0).pop() ?? -1;
+  const setText = async (s: string) => {
+    t.input('\x0c', true); // tuiedit: Ctrl+L clears the input
+    await sleep(100);
+    await until('cleared', () => status() === want(''), 4000).catch(() => undefined);
+    t.input(s, true);
+    await until('typed', () => status() === want(s), 4000).catch(() => undefined);
+  };
+  await until('editor up', () => status() === want(''), 8000).catch(() => undefined);
+  check('tui.running', cmd.integ.phase !== 'input' && status() === want(''), { phase: cmd.integ.phase, status: status() });
+
+  // Single row, cursor at the end.
+  await setText('hello wonderful world');
+  let row = boxRow();
+  t.select(2 + 6, row, 10); // "wonderful "
+  let ok = await tabs.deleteSelectionTui(cmd);
+  await until('deleted', () => status() === want('hello world'), 3000).catch(() => undefined);
+  check('tui.delete', ok && status() === want('hello world'), { ok, status: status(), row: screen()[row] });
+
+  // Cursor in the middle, selection to the right of it, via the Delete key.
+  for (let i = 0; i < 8; i++) {
+    t.input('\x1b[D', true); // one key per read, as typing does
+    await sleep(60); // slower than the slowest redraw we simulate
+  }
+  await sleep(200); // cursor after "hel"
+  row = boxRow();
+  t.select(2 + 6, row, 5); // "world"
+  key(t.textarea!, 'Delete');
+  await until('deleted right', () => status() === want('hello '), 3000).catch(() => undefined);
+  check('tui.deleteKey', status() === want('hello '), status());
+  await sleep(1000); // the key handler's edit finishes its last screen check
+
+  // Wide characters count as one character each.
+  await setText('你好世界 abc');
+  row = boxRow();
+  t.select(2 + 4, row, 4); // "世界"
+  ok = await tabs.deleteSelectionTui(cmd);
+  await until('cjk', () => status() === want('你好 abc'), 3000).catch(() => undefined);
+  check('tui.cjk', ok && status() === want('你好 abc'), { ok, status: status() });
+
+  // Across wrapped rows (the editor wraps at 40 columns).
+  const long = Array.from({ length: 100 }, (_, i) => String.fromCharCode(97 + (i % 26))).join('');
+  await setText(long);
+  row = boxRow();
+  t.select(2 + 30, row, t.cols - 32 + 12); // chars 30..49: end of row 1 + start of row 2
+  ok = await tabs.deleteSelectionTui(cmd);
+  const expect = long.slice(0, 30) + long.slice(50);
+  await until('multirow', () => status() === want(expect), 4000).catch(() => undefined);
+  check('tui.multiRow', ok && status() === want(expect), { ok, status: status(), want: want(expect) });
+
+  // A selection in the output (above the input box) is not deleted.
+  await setText('keep me');
+  row = boxRow();
+  t.select(0, row - 1, 6);
+  ok = await tabs.deleteSelectionTui(cmd);
+  await sleep(300);
+  check('tui.outputReadOnly', !ok && status() === want('keep me'), { ok, status: status() });
+  // ...and the cursor is back where it was (the end): typing appends.
+  t.input('X', true);
+  await until('restored', () => status() === want('keep meX'), 3000).catch(() => undefined);
+  check('tui.cursorRestored', status() === want('keep meX'), status());
+
+  t.input('\x03', true);
+  await until('editor quit', () => cmd.integ.phase === 'input', 8000).catch(() => undefined);
 }
 
 function key(target: HTMLElement, k: string, mods: { ctrl?: boolean; shift?: boolean; alt?: boolean } = {}) {

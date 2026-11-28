@@ -1550,3 +1550,59 @@ kbd {
 .zoom-indicator.out {
   opacity: 0;
 }
+
+/* Uninstall confirmation (settings → 高级) */
+.uninstall-panel {
+  margin: 4px 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  background: var(--popup);
+}
+
+.uninstall-title {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.uninstall-list {
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.uninstall-list li {
+  display: grid;
+  grid-template-columns: minmax(120px, 220px) 1fr auto;
+  gap: 10px;
+  align-items: baseline;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.uninstall-list .set-path {
+  max-width: none;
+}
+
+.uninstall-size {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.uninstall-opt {
+  display: block;
+  margin: 4px 0;
+  cursor: pointer;
+}
+
+.uninstall-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.uninstall-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

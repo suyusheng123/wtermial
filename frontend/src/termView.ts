@@ -13,6 +13,22 @@ import type { Completer } from './completer';
 
 export const HIBERNATED_SCROLLBACK = 2000;
 
+/**
+ * While WTerm is not the foreground window, visible terminals draw output
+ * every BLURRED_FRAME_MS instead of every frame: streaming output (Claude
+ * Code working in the background) then costs a fraction of the CPU.
+ */
+const BLURRED_FRAME_MS = 100;
+let blurred = !document.hasFocus();
+let blurOverride: boolean | null = null;
+window.addEventListener('blur', () => (blurred = true));
+window.addEventListener('focus', () => (blurred = false));
+const windowBlurred = () => blurOverride ?? blurred;
+/** Tests: force the focused (false) or unfocused (true) behavior; null = real focus. */
+export function setBlurOverride(v: boolean | null) {
+  blurOverride = v;
+}
+
 /** OSC 9;4 progress (ConEmu / Windows Terminal): 0 none, 1 normal, 2 error, 3 busy, 4 paused. */
 export interface Progress {
   state: number;
@@ -187,6 +203,7 @@ export class TermView implements BgTarget {
         this.env.onExit(this, code);
       },
       event: (ev) => {
+        this.flushHeld(); // events follow the output they describe
         const cmd = this.integ.cmd; // cleared by "done"
         this.integ.handle(ev);
         if (ev.k === 'done') this.env.onCommandDone(this, cmd, ev.exit ?? null, ev.durMs ?? 0);
@@ -200,11 +217,33 @@ export class TermView implements BgTarget {
   private write(d: Uint8Array) {
     this.integ.onOutput();
     if (this.visible) {
+      if (windowBlurred()) {
+        // Nobody is typing here: draw streams at ~10 fps instead of 60.
+        this.held.push(d);
+        if (!this.heldTimer) this.heldTimer = window.setTimeout(() => this.flushHeld(), BLURRED_FRAME_MS);
+        return;
+      }
+      this.flushHeld();
       this.writeChunk(d);
     } else {
       this.env.bg.push(this, d);
       this.env.onActivity(this);
     }
+  }
+
+  private held: Uint8Array[] = [];
+  private heldTimer = 0;
+
+  /** Writes output held back while the window was unfocused, in order. */
+  flushHeld() {
+    if (this.heldTimer) {
+      clearTimeout(this.heldTimer);
+      this.heldTimer = 0;
+    }
+    if (!this.held.length) return;
+    const list = this.held;
+    this.held = [];
+    for (const d of list) this.writeChunk(d);
   }
 
   /** Parse output now; ack once xterm has processed it. */
@@ -230,6 +269,7 @@ export class TermView implements BgTarget {
     if (this.webgl) this.env.pool.acquire(this); // bump LRU
     else this.upgradeRendererSoon();
     this.fitNow();
+    this.completer?.schedule(0); // background output did not refresh the ghost text
     if (this.sid) this.env.transport.visibility(this.sid, true);
   }
 
@@ -249,8 +289,10 @@ export class TermView implements BgTarget {
 
   hide() {
     if (!this.visible) return;
+    this.flushHeld();
     this.visible = false;
     this.lastActive = performance.now();
+    this.env.pool.hidden(this);
     this.el.classList.remove('active');
     this.completer?.hideAll();
     if (this.sid) this.env.transport.visibility(this.sid, false);
@@ -294,6 +336,8 @@ export class TermView implements BgTarget {
     this.unsubSettings();
     this.resizeObs.disconnect();
     clearTimeout(this.resizeTimer);
+    clearTimeout(this.heldTimer);
+    this.held = [];
     this.integ.dispose();
     this.completer?.dispose();
     this.env.bg.take(this);

@@ -9,8 +9,16 @@
 ```bash
 go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.1   # 一次性
 wails dev                                                    # 开发
-wails build && go build -o build/bin/flood.exe ./cmd/flood   # 发布到 build/bin/
 ```
+
+构建用 `build.cmd`（cmd / 资源管理器 / Git Bash 都能直接运行，内部调用 `build.ps1`）：
+
+```bash
+./build.cmd                          # go vet + gofmt 检查，wails build，再构建 build/tools 里的辅助工具
+./build.cmd -Clean -Test -SelfTest   # 清空 build/bin、先跑 Go 测试、构建后跑窗口自检（约 2 分钟，会覆盖剪贴板）
+```
+
+其他参数：`-NoTools` 不构建辅助工具，`-CopyTo <目录>` 额外复制一份 `wterm.exe`。产物为 `build/bin/wterm.exe` 和 `build/tools/`（`flood.exe`、`tuiedit.exe`、`aisim.mjs`）。`build/bin/wterm.exe` 正在运行时脚本会直接报错退出，因为无法覆盖正在运行的文件。
 
 应用图标由 `build/logo/draw-logo.ps1` 用 GDI+ 逐个尺寸绘制（16–256px，128px 起带 "terminal" 字样）。修改后运行下面的命令重新生成 `build/appicon.png` 与 `build/windows/icon.ico`，再 `wails build`：
 
@@ -156,6 +164,13 @@ Win10 ConPTY 会把透传标记攒到下一次重绘才发出；不产生输出�
 - **后台进程降优先级**：隐藏标签的 conhost、shell 及其所有子进程（claude、node……）设为 BELOW_NORMAL，切回恢复。
 - **WebGL 池**（8 个上下文，LRU）；切到冷标签先用 DOM 渲染出首帧，空闲时再升级 WebGL。
 - **预热 shell**：后台常驻一个默认 shell，新标签直接接管。
+
+## 日志
+
+日志都在数据目录 `%LOCALAPPDATA%\WTerm` 下（设置 → 高级 里可以直接打开）：
+
+- `log\wterm.log`：运行日志，分 `INFO` / `WARN` / `ERROR` 三级（设置项 `logLevel`，默认 `info`），记录启动、会话启停、连接、功能降级、Wails/WebView2 消息和前端未捕获的错误。按天或每满 10 MB 轮转，轮转出的文件 gzip 压缩到 `log\archive\`，保留最近 50 份、30 天、合计 200 MB 以内。同时开多个 WTerm 时，后启动的写 `wterm.<pid>.log`，退出后由下一次清理归档。
+- `panic\panic-<时间>-<pid>.log`：崩溃报告。用 `debug.SetCrashOutput` 捕获任意 goroutine 中未恢复的 panic 和 fatal error（如 concurrent map writes），包含版本、系统版本和所有 goroutine 的调用栈。运行中写在 `panic\running-*.tmp`，正常退出时删除；下次启动时把有崩溃内容的整理成 `panic-*.log`（并提示一次），只有头部的（进程被强制结束）直接删除。保留最近 50 份、180 天。
 
 ## 测试
 

@@ -61,17 +61,87 @@ func childConhosts() map[uint32]bool {
 	return m
 }
 
-// SetBackground lowers (true) or restores (false) the CPU priority of the
-// console host, the shell and every process the shell started. When many
-// sessions stream output at once this keeps the visible session's
-// keystroke echo instant. Processes started later inherit the class.
+// SetBackground lowers (true) or restores (false) the CPU and memory
+// priority of the console host, the shell and every process the shell
+// started. When many sessions stream output at once this keeps the visible
+// session's keystroke echo instant. Processes started later inherit the
+// class.
+//
+// Low memory priority keeps a hidden tab's pages resident while RAM is
+// plentiful, but Windows repurposes them first when it runs short - the
+// gentle alternative to emptying the working set.
 func (p *PTY) SetBackground(bg bool) {
 	p.prioMu.Lock()
 	defer p.prioMu.Unlock()
 	class := uint32(windows.NORMAL_PRIORITY_CLASS)
+	mem := uint32(memoryPriorityNormal)
 	if bg {
 		class = windows.BELOW_NORMAL_PRIORITY_CLASS
+		mem = memoryPriorityLow
 	}
+	for _, pid := range p.tree() {
+		h, err := windows.OpenProcess(windows.PROCESS_SET_INFORMATION, false, pid)
+		if err != nil {
+			continue
+		}
+		windows.SetPriorityClass(h, class)
+		setMemoryPriority(h, mem)
+		windows.CloseHandle(h)
+	}
+}
+
+const (
+	processMemoryPriority = 0 // PROCESS_INFORMATION_CLASS.ProcessMemoryPriority
+	memoryPriorityLow     = 2 // MEMORY_PRIORITY_LOW
+	memoryPriorityNormal  = 5 // MEMORY_PRIORITY_NORMAL
+)
+
+var procSetProcessInformation = windows.NewLazySystemDLL("kernel32.dll").NewProc("SetProcessInformation")
+
+// setMemoryPriority sets the page priority of a process (Windows 8+).
+func setMemoryPriority(h windows.Handle, prio uint32) {
+	if procSetProcessInformation.Find() != nil {
+		return
+	}
+	info := prio // MEMORY_PRIORITY_INFORMATION { ULONG MemoryPriority; }
+	procSetProcessInformation.Call(uintptr(h), processMemoryPriority, uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info))
+}
+
+// TrimMemory hands the working set of the console host, the shell and its
+// child processes back to Windows (EmptyWorkingSet). Nothing is lost: the
+// pages move to the standby list and fault back in when touched again.
+//
+// children=false trims only the shell and its console host: programs the
+// shell started (an AI CLI's node.exe with a big, constantly collected heap)
+// touch their memory again right away, so trimming them while they work
+// only costs CPU.
+func (p *PTY) TrimMemory(children bool) {
+	if !children {
+		TrimProcess(p.pid)
+		if p.conhost != 0 {
+			TrimProcess(p.conhost)
+		}
+		return
+	}
+	for _, pid := range p.tree() {
+		TrimProcess(pid)
+	}
+}
+
+var procEmptyWorkingSet = windows.NewLazySystemDLL("kernel32.dll").NewProc("K32EmptyWorkingSet")
+
+// TrimProcess empties one process's working set.
+func TrimProcess(pid uint32) {
+	h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return
+	}
+	procEmptyWorkingSet.Call(uintptr(h))
+	windows.CloseHandle(h)
+}
+
+// tree lists the console host, the shell and every process the shell started.
+func (p *PTY) tree() []uint32 {
 	procs := snapshotProcs()
 	children := map[uint32][]uint32{}
 	for _, e := range procs {
@@ -82,22 +152,47 @@ func (p *PTY) SetBackground(bg bool) {
 		targets = append(targets, p.conhost)
 	}
 	seen := map[uint32]bool{}
+	var out []uint32
 	for i := 0; i < len(targets) && i < 512; i++ {
 		pid := targets[i]
 		if seen[pid] {
 			continue
 		}
 		seen[pid] = true
+		out = append(out, pid)
 		if pid != p.conhost { // walk the shell's process tree
 			targets = append(targets, children[pid]...)
 		}
-		h, err := windows.OpenProcess(windows.PROCESS_SET_INFORMATION, false, pid)
-		if err != nil {
-			continue
-		}
-		windows.SetPriorityClass(h, class)
-		windows.CloseHandle(h)
 	}
+	return out
+}
+
+// Descendants lists the processes below root whose exe name (lowercase)
+// passes keep.
+func Descendants(root uint32, keep func(name string) bool) []uint32 {
+	procs := snapshotProcs()
+	children := map[uint32][]windows.ProcessEntry32{}
+	for _, e := range procs {
+		children[e.ParentProcessID] = append(children[e.ParentProcessID], e)
+	}
+	var out []uint32
+	queue := []uint32{root}
+	seen := map[uint32]bool{root: true}
+	for len(queue) > 0 && len(seen) < 1024 {
+		pid := queue[0]
+		queue = queue[1:]
+		for _, e := range children[pid] {
+			if seen[e.ProcessID] {
+				continue
+			}
+			seen[e.ProcessID] = true
+			queue = append(queue, e.ProcessID)
+			if keep(exeName(&e)) {
+				out = append(out, e.ProcessID)
+			}
+		}
+	}
+	return out
 }
 
 // Options describes the process to start.

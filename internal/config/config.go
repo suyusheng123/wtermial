@@ -27,7 +27,17 @@ type Config struct {
 	DefaultShell string `json:"defaultShell"` // shell id: powershell, pwsh, cmd, gitbash, wsl
 	// Conpty: "bundled" (the newer ConPTY shipped with WTerm, default) or
 	// "system" (the one built into Windows). Takes effect after a restart.
-	Conpty       string `json:"conpty"`
+	Conpty string `json:"conpty"`
+	// Renderer: "auto" (WebGL, except on virtual / software GPUs where it
+	// costs far more CPU than drawing with the DOM), "webgl" or "dom".
+	Renderer string `json:"renderer"`
+	// MemoryTrim: "auto" hands idle processes' memory back to Windows (the
+	// shells, background tabs, and WebView2 while WTerm is in the
+	// background); "off" never trims.
+	MemoryTrim string `json:"memoryTrim"`
+	// LogLevel: lowest level written to the runtime log ("info", "warn",
+	// "error").
+	LogLevel     string `json:"logLevel"`
 	CopyOnSelect bool   `json:"copyOnSelect"`
 	PasteWarning bool   `json:"pasteWarning"` // confirm multi-line pastes at a prompt
 
@@ -70,6 +80,9 @@ func Default() Config {
 		Scrollback:   10000,
 		DefaultShell: "",
 		Conpty:       "bundled",
+		Renderer:     "auto",
+		MemoryTrim:   "auto",
+		LogLevel:     "info",
 		PasteWarning: true,
 		Completion:   Completion{Enabled: true, Ghost: true},
 		Notifications: Notifications{
@@ -103,6 +116,17 @@ func (c *Config) normalize() {
 	}
 	if c.Conpty != "system" {
 		c.Conpty = "bundled"
+	}
+	if c.Renderer != "webgl" && c.Renderer != "dom" {
+		c.Renderer = "auto"
+	}
+	if c.MemoryTrim != "off" {
+		c.MemoryTrim = "auto"
+	}
+	switch c.LogLevel {
+	case "info", "warn", "error":
+	default:
+		c.LogLevel = "info"
 	}
 	if c.Themes == nil {
 		c.Themes = map[string]map[string]string{}

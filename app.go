@@ -6,22 +6,25 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"time"
 
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	"golang.org/x/sys/windows"
 
+	"wterm/internal/applog"
 	"wterm/internal/complete"
 	"wterm/internal/config"
 	"wterm/internal/history"
 	"wterm/internal/notify"
+	"wterm/internal/pty"
 	"wterm/internal/session"
 	"wterm/internal/stats"
 	"wterm/internal/transport"
+	"wterm/internal/uninstall"
 	"wterm/internal/winutil"
 )
 
@@ -72,12 +75,12 @@ func NewApp() *App {
 		if h, err := history.Open(filepath.Join(dataDir(), "history.db")); err == nil {
 			hist = h
 		} else {
-			log.Printf("history disabled: %v", err)
+			applog.Warn("history disabled: %v", err)
 		}
 	}
 	env := map[string]string{
 		"TERM_PROGRAM":         "WTerm",
-		"TERM_PROGRAM_VERSION": "0.3.0",
+		"TERM_PROGRAM_VERSION": appVersion,
 		"COLORTERM":            "truecolor",
 	}
 	if os.Getenv("WTERM_STRESS") != "" {
@@ -85,27 +88,26 @@ func NewApp() *App {
 	}
 	cfgStore, err := config.Open(configPath())
 	if err != nil {
-		log.Printf("config: %v", err)
+		applog.Error("config: %v", err)
 	}
 	cfg, _ := cfgStore.Get()
+	if l := applog.Default(); l != nil {
+		l.SetLevel(applog.ParseLevel(cfg.LogLevel))
+	}
 	backend, cerr := setupConpty(cfg.Conpty)
 	if cerr != nil {
-		log.Printf("bundled conpty unavailable, using Windows' own: %v", cerr)
+		applog.Warn("bundled conpty unavailable, using Windows' own: %v", cerr)
 	}
 	mgr := session.NewManager(hub, hist, cfg.DefaultShell, env)
+	mgr.SetForeground(winutil.IsForeground)
+	mgr.SetTrim(cfg.MemoryTrim != "off")
 	hub.SetManager(mgr)
 	eng, err := complete.New(hist)
 	if err != nil {
-		log.Printf("completion disabled: %v", err)
+		applog.Warn("completion disabled: %v", err)
 	}
-	if eng != nil {
-		for _, s := range mgr.Shells() {
-			if s.Kind == "powershell" {
-				eng.WarmPowerShell() // TabExpansion2 loads modules on first use (~1s)
-				break
-			}
-		}
-	}
+	// The TabExpansion2 helper starts on the first PowerShell completion
+	// request rather than at startup, and stops again when idle.
 	return &App{hub: hub, mgr: mgr, hist: hist, eng: eng, cfg: cfgStore, conpty: backend}
 }
 
@@ -151,7 +153,58 @@ func (a *App) SaveConfig(c config.Config, force bool) (ConfigInfo, error) {
 	if err != nil {
 		return a.GetConfig(), err
 	}
+	a.applyConfig(saved)
 	return ConfigInfo{Config: saved, Path: a.cfg.Path}, nil
+}
+
+// applyConfig applies the settings the backend itself acts on.
+func (a *App) applyConfig(c config.Config) {
+	a.mgr.SetTrim(c.MemoryTrim != "off")
+	if l := applog.Default(); l != nil {
+		l.SetLevel(applog.ParseLevel(c.LogLevel))
+	}
+}
+
+// LogDirs tells the settings window where the logs are.
+type LogDirs struct {
+	Log   string `json:"log"`
+	Panic string `json:"panic"`
+}
+
+// GetLogDirs returns the runtime log and panic report folders.
+func (a *App) GetLogDirs() LogDirs { return LogDirs{Log: logDir(), Panic: panicDir()} }
+
+// OpenLogDir opens the runtime log folder in Explorer.
+func (a *App) OpenLogDir() error { return openDir(logDir()) }
+
+// OpenPanicDir opens the panic report folder in Explorer.
+func (a *App) OpenPanicDir() error { return openDir(panicDir()) }
+
+func openDir(d string) error {
+	if err := os.MkdirAll(d, 0o755); err != nil {
+		return err
+	}
+	return winutil.Open(d)
+}
+
+// CrashReports lists the panic reports an earlier run left behind (found at
+// this start), so the frontend can point the user to them once.
+func (a *App) CrashReports() []string {
+	if panicLog == nil {
+		return nil
+	}
+	return panicLog.Found
+}
+
+// LogFrontend writes a frontend message (uncaught errors) to the runtime
+// log. level: "info", "warn" or "error".
+func (a *App) LogFrontend(level, msg string) {
+	if len(msg) > 8<<10 {
+		msg = msg[:8<<10] + " …(truncated)"
+	}
+	if l := applog.Default(); l != nil {
+		l.Log(applog.ParseLevel(level), "[ui] "+msg)
+	}
 }
 
 // ResetConfig restores all settings to their defaults.
@@ -160,6 +213,7 @@ func (a *App) ResetConfig() (ConfigInfo, error) {
 	if err != nil {
 		return a.GetConfig(), err
 	}
+	a.applyConfig(saved)
 	return ConfigInfo{Config: saved, Path: a.cfg.Path}, nil
 }
 
@@ -175,6 +229,54 @@ func (a *App) Attention() { winutil.Flash() }
 // IsForeground reports whether the WTerm window has the keyboard focus.
 func (a *App) IsForeground() bool { return winutil.IsForeground() }
 
+// uninstallPaths are the places WTerm writes to (see dataDir/configPath).
+func uninstallPaths() uninstall.Paths {
+	exe, _ := os.Executable()
+	return uninstall.Paths{
+		Data:   dataDir(),
+		Config: filepath.Dir(configPath()),
+		Exe:    exe,
+		Test:   os.Getenv("WTERM_DATA_DIR") != "",
+	}
+}
+
+// UninstallInfo lists what uninstalling would remove (for the confirmation).
+func (a *App) UninstallInfo() uninstall.Plan { return uninstall.Make(uninstallPaths()) }
+
+// Uninstall starts the cleanup and quits WTerm; the cleanup finishes once
+// this process has exited. keepUserData keeps settings and command history.
+func (a *App) Uninstall(keepUserData, removeExe bool) (string, error) {
+	plan := uninstall.Make(uninstallPaths())
+	if plan.Others > 0 {
+		return "", fmt.Errorf("还有 %d 个 WTerm 窗口在运行，请先关闭它们", plan.Others)
+	}
+	logPath, err := uninstall.Start(plan, keepUserData, removeExe, os.Getpid())
+	if err != nil {
+		return "", err
+	}
+	go func() {
+		time.Sleep(400 * time.Millisecond)
+		a.mgr.Shutdown()
+		wruntime.Quit(a.ctx)
+	}()
+	return logPath, nil
+}
+
+// LogTuiEdit appends one diagnostic record of deleting a selection inside a
+// program's input (tui-edit.log in the data folder, kept under ~256 KB).
+func (a *App) LogTuiEdit(text string) {
+	p := filepath.Join(dataDir(), "tui-edit.log")
+	if st, err := os.Stat(p); err == nil && st.Size() > 256<<10 {
+		os.Rename(p, p+".old")
+	}
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "=== %s\n%s\n", time.Now().Format("2006-01-02 15:04:05"), text)
+}
+
 // Complete returns completions and the history prediction for a prompt line.
 func (a *App) Complete(req complete.Request) complete.Response {
 	if a.eng == nil {
@@ -185,9 +287,41 @@ func (a *App) Complete(req complete.Request) complete.Response {
 	return a.eng.Complete(ctx, req)
 }
 
+// uiTrimLoop hands the memory of WebView2 and of WTerm itself back to
+// Windows once the window has been in the background for a few seconds,
+// once per background period. Never while WTerm is in the foreground: a
+// window resize there touches nearly all of WebView2's memory at once
+// (xterm reflows the whole scrollback, the GPU process reallocates its
+// surfaces), and faulting all of that back in stalls the terminal.
+func (a *App) uiTrimLoop() {
+	const background = 8 * time.Second
+	var bgSince time.Time
+	trimmed := false
+	for range time.Tick(2 * time.Second) {
+		if winutil.IsForeground() {
+			bgSince, trimmed = time.Time{}, false
+			continue
+		}
+		if bgSince.IsZero() {
+			bgSince = time.Now()
+		}
+		if trimmed || time.Since(bgSince) < background || !a.mgr.TrimEnabled() {
+			continue
+		}
+		trimmed = true
+		debug.FreeOSMemory()
+		pty.TrimProcess(windows.GetCurrentProcessId())
+		for _, pid := range pty.Descendants(windows.GetCurrentProcessId(), func(n string) bool { return n == "msedgewebview2.exe" }) {
+			pty.TrimProcess(pid)
+		}
+	}
+}
+
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	go a.uiTrimLoop()
 	a.cfg.Watch(time.Second, func(c config.Config, e string) {
+		a.applyConfig(c)
 		wruntime.EventsEmit(ctx, "config", ConfigInfo{Config: c, Error: e, Path: a.cfg.Path})
 	})
 	// Windows toast notifications; a click brings WTerm forward and the
@@ -195,7 +329,7 @@ func (a *App) startup(ctx context.Context) {
 	go func() {
 		icon, err := writeAppIcon()
 		if err != nil {
-			log.Printf("notification icon: %v", err)
+			applog.Warn("notification icon: %v", err)
 		}
 		err = notify.Init(icon, func(args string) {
 			winutil.BringToFront()
@@ -203,7 +337,7 @@ func (a *App) startup(ctx context.Context) {
 			wruntime.EventsEmit(ctx, "notify:activate", args)
 		})
 		if err != nil {
-			log.Printf("windows notifications unavailable: %v", err)
+			applog.Warn("windows notifications unavailable: %v", err)
 		}
 	}()
 }

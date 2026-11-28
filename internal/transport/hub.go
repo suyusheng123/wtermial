@@ -8,7 +8,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
-	"log"
 	"net"
 	"net/http"
 	"sync"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"wterm/internal/applog"
 	"wterm/internal/proto"
 	"wterm/internal/session"
 )
@@ -103,8 +103,10 @@ func (h *Hub) serve(w http.ResponseWriter, r *http.Request) {
 	if h.mgr != nil {
 		h.mgr.ResetFlow(id)
 	}
+	applog.Info("client %s connected", id)
 	go h.writeLoop(c)
 	h.readLoop(id, c)
+	applog.Info("client %s disconnected", id)
 	h.mu.Lock()
 	if h.clients[id] == c {
 		delete(h.clients, id)
@@ -182,7 +184,7 @@ func (h *Hub) readLoop(id string, c *client) {
 		case proto.CCmdLine:
 			s.CommandLine(string(p))
 		default:
-			log.Printf("unknown frame type %d", ft)
+			applog.Warn("unknown frame type %d from client %s", ft, id)
 		}
 	}
 }

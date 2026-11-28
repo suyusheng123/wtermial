@@ -28,6 +28,9 @@ type Response struct {
 	Auto   bool    `json:"auto"`   // worth showing the list without being asked
 	Source string  `json:"source"` // which provider answered (diagnostics)
 	Ms     float64 `json:"ms"`
+	// Retry: PowerShell's completion helper is still starting (it loads
+	// modules for a second or two); ask again shortly for its answer.
+	Retry bool `json:"retry"`
 }
 
 // Engine answers completion requests.
@@ -106,6 +109,7 @@ func (e *Engine) complete(ctx context.Context, req Request) Response {
 			}
 			resp.Items = e.commandItems(tok.Text, req.Kind)
 			resp.Source = "commands"
+			resp.Retry = e.pwsh.warming()
 		} else {
 			resp.Items = e.commandItems(tok.Text, req.Kind)
 			resp.Source = "commands"
@@ -143,6 +147,7 @@ func (e *Engine) complete(ctx context.Context, req Request) Response {
 			pr.Auto = tok.Text != "" && len(pr.Items) > 0
 			return pr
 		}
+		resp.Retry = e.pwsh.warming()
 	}
 	if tok.Text != "" {
 		resp.Items = pathItems(req.Cwd, tok.Text, tok.Quote, req.Kind, false)

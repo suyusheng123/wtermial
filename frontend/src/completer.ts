@@ -63,6 +63,7 @@ export class Completer {
   private open = false;
   private forced = false;
   private lastKey = ''; // line+cursor of the last request
+  private retries = 0; // re-asks while PowerShell's helper starts
   private dismissedAt = ''; // line prefix up to the token start when Esc was pressed
   private seq = 0;
   private timer = 0;
@@ -121,9 +122,9 @@ export class Completer {
           this.expectText = null;
         }
       }
-      this.schedule();
+      this.scheduleOnOutput();
     });
-    t.onCursorMove(() => this.schedule());
+    t.onCursorMove(() => this.scheduleOnOutput());
     t.onScroll(() => this.hideAll());
     t.onResize(() => this.hideAll());
   }
@@ -184,10 +185,23 @@ export class Completer {
     this.timer = window.setTimeout(() => void this.update(), delay);
   }
 
+  /**
+   * Output arrived or the cursor moved. While a command runs (or the tab is
+   * hidden) this fires for every chunk of a stream, so skip the timer churn;
+   * the prompt that ends the command is itself output and re-arms us.
+   */
+  private scheduleOnOutput() {
+    if (!this.echoPending && (!this.v.visible || this.v.integ.phase !== 'input')) {
+      if (this.open || !this.ghostEl.hidden) this.hideAll();
+      return;
+    }
+    this.schedule();
+  }
+
   hideAll() {
     this.open = false;
-    this.popup.hidden = true;
-    this.ghostEl.hidden = true;
+    if (!this.popup.hidden) this.popup.hidden = true;
+    if (!this.ghostEl.hidden) this.ghostEl.hidden = true;
   }
 
   private active(): boolean {
@@ -252,6 +266,13 @@ export class Completer {
     this.lastMs = performance.now() - t0;
     const now = this.v.integ.inputState();
     if (!now || now.text !== st.text || now.cursor !== st.cursor || seq !== this.inputSeq) return; // line changed meanwhile
+    if (resp.retry && this.retries++ < 8) {
+      // PowerShell's helper is still loading: ask again for its real answer.
+      this.lastKey = '';
+      this.schedule(400);
+    } else if (!resp.retry) {
+      this.retries = 0;
+    }
     this.items = resp.items ?? [];
     this.range = { start: resp.start, end: resp.end };
     this.itemsFor = { text: st.text, cursor: st.cursor };

@@ -3,3 +3,6 @@ build/tools/
 frontend/node_modules/
 frontend/dist/
 frontend/wailsjs/
+
+# Local copy of the built app (build output lives in build/bin)
+/wterm.exe

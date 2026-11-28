@@ -1,8 +1,8 @@
-import { Attention, CreateSession, CloseSession, OpenConfig, SystemNotify } from '../wailsjs/go/main/App';
+import { Attention, CreateSession, CloseSession, LogTuiEdit, OpenConfig, SystemNotify } from '../wailsjs/go/main/App';
 import { ClipboardGetText, ClipboardSetText } from '../wailsjs/runtime/runtime';
 import { TermView, type ViewEnv } from './termView';
 import type { Transport } from './transport';
-import { WebglPool } from './webglPool';
+import { WebglPool, type RendererMode } from './webglPool';
 import { BackgroundWriter } from './bgWriter';
 import type { StatusBar } from './statusbar';
 import { SearchBar } from './searchBar';
@@ -10,6 +10,7 @@ import { Palette } from './palette';
 import { Completer } from './completer';
 import { settings } from './settings';
 import { ContextMenu, SelectionMenu, type MenuItem } from './menus';
+import { deleteSelectionInTui, describeCursor, programOwnsInput, tuiLog, tuiSelectionPlausible } from './tuiEdit';
 
 export interface ShellInfo {
   id: string;
@@ -294,6 +295,14 @@ export class TabManager {
       onCommandDone: (v, cmd, exit, durMs) => this.commandDone(v, cmd, exit, durMs),
       bg: new BackgroundWriter(),
     };
+    // Renderer: WebGL normally, DOM on virtual GPUs or when chosen.
+    let mode = settings.current.renderer as RendererMode;
+    this.pool.configure(mode);
+    settings.onChange(() => {
+      if (settings.current.renderer === mode) return;
+      mode = settings.current.renderer as RendererMode;
+      if (this.pool.configure(mode)) for (const v of this.allViews()) if (v.visible) this.pool.acquire(v);
+    });
     this.drag = new DragController(this, tabsEl);
     this.search = new SearchBar(termsEl);
     this.palette = new Palette({
@@ -455,6 +464,10 @@ export class TabManager {
     if (inInput) {
       items.push({ label: '剪切', hint: 'Ctrl+X', action: () => this.deleteSelection(v, true) });
       items.push({ label: '删除', hint: 'Delete', action: () => this.deleteSelection(v) });
+    } else if ((v.integ.phase !== 'input' || programOwnsInput(v.term)) && tuiSelectionPlausible(v.term)) {
+      items.push({ label: '剪切', hint: 'Ctrl+X', action: () => void this.deleteSelectionTui(v, true) });
+      items.push({ label: '删除', hint: 'Delete', action: () => void this.deleteSelectionTui(v) });
+      items.push({ label: '在记事本里编辑输入', hint: 'Ctrl+G', action: () => this.editInEditor(v) });
     } else if (v.integ.phase === 'input') {
       items.push({
         label: '插入到命令行',
@@ -474,10 +487,17 @@ export class TabManager {
   private contextItems(v: TermView): MenuItem[] {
     const has = v.term.hasSelection();
     const inInput = has && v.integ.selectionInInput() !== null;
+    const inTui = has && !inInput && (v.integ.phase !== 'input' || programOwnsInput(v.term)) && tuiSelectionPlausible(v.term);
     const split = (this.find(v)?.leaves().length ?? 1) > 1;
     return [
       { label: '复制', hint: 'Ctrl+C', disabled: !has, action: () => this.copySelection(v) },
-      { label: '剪切', hint: 'Ctrl+X', disabled: !inInput, action: () => this.deleteSelection(v, true) },
+      {
+        label: '剪切',
+        hint: 'Ctrl+X',
+        disabled: !inInput && !inTui,
+        action: () => (inInput ? this.deleteSelection(v, true) : void this.deleteSelectionTui(v, true)),
+      },
+      ...(v.integ.phase !== 'input' || programOwnsInput(v.term) ? [{ label: '在记事本里编辑输入', hint: 'Ctrl+G · Claude Code', action: () => this.editInEditor(v) }] : []),
       { label: '粘贴', hint: 'Ctrl+V', action: () => void this.pasteClipboard(v) },
       { label: '全选', action: () => v.term.selectAll() },
       { separator: true, label: '' },
@@ -1005,6 +1025,55 @@ export class TabManager {
   }
 
   /**
+   * Delete a selection inside a running program's input (see tuiEdit.ts);
+   * cut also copies it, then types text in its place.
+   */
+  private lastTuiResult = '';
+
+  /**
+   * Claude Code's own way to edit a long prompt: Ctrl+G opens it in the
+   * default text editor (Notepad on Windows) and puts the edited text back
+   * when the editor closes. Exact for any size, unlike editing by keys.
+   */
+  private editInEditor(v: TermView) {
+    v.term.clearSelection();
+    this.selectionMenu.hide();
+    if (v.sid) this.transport.input(v.sid, '\x07');
+    v.term.focus();
+  }
+
+  async deleteSelectionTui(v: TermView, cut = false, then = ''): Promise<boolean> {
+    if (!v.sid) return false;
+    const sid = v.sid;
+    const text = v.term.getSelection();
+    this.selectionMenu.hide();
+    tuiLog.length = 0;
+    const r = await deleteSelectionInTui(v.term, (keys) => this.transport.input(sid, keys));
+    this.lastTuiResult = r;
+    // Never leave a selection behind that would keep catching Backspace.
+    if (r !== 'deleted' && r !== 'partial' && r !== 'busy') v.term.clearSelection();
+    void LogTuiEdit(`result ${r}; phase ${v.integ.phase}\n${tuiLog.join('\n')}`);
+    if (r === 'unreachable') {
+      toast('选中的文字不在当前输入框里，无法删除（输出内容是只读的）');
+      return false;
+    }
+    if (r === 'nocursor') {
+      toast('找不到这个程序的输入光标，无法删除选中的文字');
+      return false;
+    }
+    if (r === 'ignored') {
+      toast('这个程序没有响应退格键，选中的文字没有删除');
+      return false;
+    }
+    if (r === 'partial') toast('只删除了一部分。可按 Ctrl+_ 撤销；大段修改可按 Ctrl+G 在记事本里编辑（Claude Code）', undefined, 8000);
+    if (r !== 'deleted' && r !== 'partial') return false;
+    if (cut) copyText(text);
+    if (then) this.transport.input(sid, then);
+    v.term.focus();
+    return true;
+  }
+
+  /**
    * Replace whatever is typed at the shell prompt with text (and optionally
    * run it). Returns false when the pane is not at a prompt.
    */
@@ -1139,6 +1208,37 @@ export class TabManager {
         if (isDelete || isCut) return consume();
         if (isPaste) return true; // native paste event still fires
         return false;
+      }
+    }
+    // The same inside a running program's input box (Claude Code and other
+    // AI CLIs): the program owns the text, so edit it with its own keys.
+    const inProgram = v.integ.phase !== 'input' || programOwnsInput(v.term);
+    if (v.term.hasSelection() && inProgram && !ev.altKey && !ev.metaKey && !ctrl && (k === 'Delete' || k === 'Backspace') && !tuiSelectionPlausible(v.term)) {
+      // Not something we can edit: drop the selection and let the key do
+      // what it always does, so Backspace never stops working.
+      void LogTuiEdit(`key ${k}: no cursor found; phase ${v.integ.phase} ${JSON.stringify(describeCursor(v.term, 0, v.term.buffer.active.length))}`);
+      v.term.clearSelection();
+      return true;
+    }
+    if (v.term.hasSelection() && inProgram && !ev.altKey && !ev.metaKey && tuiSelectionPlausible(v.term)) {
+      const isDelete = !ctrl && (k === 'Delete' || k === 'Backspace');
+      const isCut = ctrl && !ev.shiftKey && ev.code === 'KeyX';
+      const isTyping = !ctrl && k.length === 1;
+      const isPaste = ctrl && ev.code === 'KeyV';
+      if (isDelete || isCut || isTyping) {
+        const sid = v.sid;
+        void this.deleteSelectionTui(v, isCut, isTyping ? k : '').then((ok) => {
+          // Could not delete it (not in the input box, ...): the key still
+          // does its usual job - the selection is gone, nothing gets stuck.
+          if (!ok && sid && this.lastTuiResult !== 'busy') this.transport.input(sid, isTyping ? k : k === 'Delete' ? '\x1b[3~' : isCut ? '' : '\x7f');
+        });
+        return consume();
+      }
+      if (isPaste) {
+        void this.deleteSelectionTui(v).then((ok) => {
+          if (ok) void this.pasteClipboard(v);
+        });
+        return consume();
       }
     }
     // Copy: Ctrl+Shift+C always, Ctrl+C only when there is a selection.
@@ -1324,12 +1424,12 @@ function digit(ev: KeyboardEvent): number {
 }
 
 /** Short message in the bottom-right corner; clickable when onClick is given. */
-export function toast(msg: string, onClick?: () => void, ms = 2000) {
+export function toast(msg: string, onClick?: () => void, ms = 2000, clickHint = '点击切换到该标签') {
   const el = document.createElement('div');
   el.className = 'toast' + (onClick ? ' clickable' : '');
   el.textContent = msg;
   if (onClick) {
-    el.title = '点击切换到该标签';
+    el.title = clickHint;
     el.addEventListener('click', () => {
       onClick();
       el.remove();
